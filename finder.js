@@ -6,13 +6,15 @@ const MOODS = SETTINGS.moods || {};
 const SHOW_EMAIL = SETTINGS.showEmail === true;
 const VIDEO_LABEL = SETTINGS.videoLabel || '영상 수';
 const AVG_LABEL = SETTINGS.avgLabel || '평균 조회수';
+const EXPANSIONS = SETTINGS.expansions || [' 리뷰', ' 추천', ' 후기'];  // 결과가 부족할 때 붙여볼 단어
 
 // ===== 공통 설정 (숫자만 바꿔서 조절할 수 있어요) =====
-const SHOW_COUNT = 20;          // 한 번에 보여줄 채널 수
+const SHOW_COUNT = 50;          // 한 번에 보여줄 채널 수 (= 목표 후보 수)
 const MIN_SUBSCRIBERS = 10000;  // 최소 구독자 수
-const MAX_PAGES = 2;            // 검색어 하나당 불러올 최대 횟수 (1번 = 채널 50 + 인기 영상 50)
+const MAX_PAGES = 2;            // 원래 검색어로 넘겨볼 최대 페이지 수 (1페이지 = 채널 50 + 인기 영상 50)
 const KOREA_ONLY = true;        // 한국 채널만 (false로 바꾸면 전체)
-const MIN_SCORE = 3;            // 적합도 최소 점수 (높일수록 엄격, 낮출수록 많이 나옴)
+const MIN_SCORE = 3;            // 적합도 높은 채널 기준
+const FALLBACK_SCORE = 2;       // 50개가 안 차면 이 점수까지 포함
 
 const SIZE_RANGES = {
   all: [MIN_SUBSCRIBERS, Infinity],
@@ -36,13 +38,10 @@ const rerollButtons = document.querySelectorAll('.reroll-btn');
 const exportButton = document.querySelector('.export-btn');
 
 // ===== 상태 =====
-let pool = [];                 // 후보 채널 (1만 이상 + 한국)
-let hitInfo = new Map();       // 채널별 검색 적중 정보 (적합도 계산용)
-let channelPageToken = null;
-let videoPageToken = null;
-let pagesLoaded = 0;
+let pool = [];               // 후보 채널 (1만 이상 + 한국)
+let hitInfo = new Map();     // 채널별 검색 적중 정보 (적합도 계산용)
+let plan = [];               // 검색 계획 (원래 검색어 → 확장 검색어)
 let currentTopic = '';
-let currentQuery = '';
 let topicTokens = [];
 let currentSize = 'all';
 let offset = 0;
@@ -89,9 +88,8 @@ sizeButtons.forEach(function (button) {
     currentSize = button.dataset.size;
     offset = 0;
 
-    if (hasSearched && !isLoading && sortedResult().length < SHOW_COUNT && canLoadMore()) {
+    if (hasSearched && !isLoading && eligibleCount() < SHOW_COUNT && canLoadMore()) {
       isLoading = true;
-      showStatus('이 규모의 채널을 더 찾는 중이에요...');
       try {
         await fillTo(SHOW_COUNT);
       } catch (error) {
@@ -123,13 +121,10 @@ async function runSearch(keyword) {
 
   input.value = keyword;
   currentTopic = keyword;
-  currentQuery = keyword + SUFFIX;
   topicTokens = makeTokens(keyword);
   pool = [];
   hitInfo = new Map();
-  channelPageToken = null;
-  videoPageToken = null;
-  pagesLoaded = 0;
+  plan = buildPlan(keyword);
   offset = 0;
   hasSearched = false;
   list.innerHTML = '';
@@ -150,7 +145,7 @@ async function runSearch(keyword) {
   }
 }
 
-// ===== 다른 채널 보기 (다음 20개) =====
+// ===== 다른 채널 보기 (다음 50개) =====
 async function reroll() {
   if (isLoading || !hasSearched) return;
   offset += SHOW_COUNT;
@@ -158,7 +153,6 @@ async function reroll() {
   isLoading = true;
   try {
     if (sortedResult().length < offset + SHOW_COUNT && canLoadMore()) {
-      showStatus('새로운 채널을 더 불러오는 중이에요...');
       await fillTo(offset + SHOW_COUNT);
     }
   } catch (error) {
@@ -176,44 +170,66 @@ async function reroll() {
   resultBar.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// ===== 검색 계획 =====
+// 1단계: 원래 검색어로 채널 검색 + 인기 영상 검색 (최대 MAX_PAGES 페이지)
+// 2단계: 그래도 부족하면 확장 검색어로 인기 영상 검색 (각 1페이지)
+function buildPlan(keyword) {
+  const baseQuery = keyword + SUFFIX;
+  const steps = [
+    { q: baseQuery, type: 'channel', token: null, pages: 0, limit: MAX_PAGES, done: false, base: true },
+    { q: baseQuery, type: 'video', token: null, pages: 0, limit: MAX_PAGES, done: false, base: true }
+  ];
+  EXPANSIONS.forEach(function (extra) {
+    steps.push({ q: keyword + extra, type: 'video', token: null, pages: 0, limit: 1, done: false, base: false });
+  });
+  return steps;
+}
+
+function canLoadMore() {
+  return plan.some(function (step) { return !step.done; });
+}
+
+// 조건에 맞는 채널이 needed개가 될 때까지 불러오기
 async function fillTo(needed) {
-  while (sortedResult().length < needed && canLoadMore()) {
+  while (eligibleCount() < needed && canLoadMore()) {
+    showStatus('채널을 모으는 중이에요... (지금까지 ' + eligibleCount() + '개)');
     await loadMore();
   }
 }
 
-function canLoadMore() {
-  if (pagesLoaded === 0) return true;
-  const hasNext = channelPageToken !== null || videoPageToken !== null;
-  return hasNext && pagesLoaded < MAX_PAGES;
+function eligibleCount() {
+  return pool.filter(function (c) { return matchesSize(c) && score(c) >= FALLBACK_SCORE; }).length;
 }
 
-// 채널 검색 + 인기 영상 검색을 동시에 해서 후보 모으기
+function strictCount() {
+  return pool.filter(function (c) { return matchesSize(c) && score(c) >= MIN_SCORE; }).length;
+}
+
+// 계획의 다음 단계 실행
 async function loadMore() {
-  const firstTime = pagesLoaded === 0;
-  const empty = Promise.resolve({ ids: [], token: null });
+  const baseSteps = plan.filter(function (s) { return s.base && !s.done; });
+  const batch = baseSteps.length > 0
+    ? baseSteps
+    : plan.filter(function (s) { return !s.done; }).slice(0, 1);
+  if (batch.length === 0) return;
 
-  const results = await Promise.all([
-    firstTime || channelPageToken ? searchIds('channel', channelPageToken) : empty,
-    firstTime || videoPageToken ? searchIds('video', videoPageToken) : empty
-  ]);
-  const channelResult = results[0];
-  const videoResult = results[1];
-
-  pagesLoaded++;
-  channelPageToken = channelResult.token;
-  videoPageToken = videoResult.token;
+  const results = await Promise.all(batch.map(runStep));
 
   // 적합도 계산용 기록
-  channelResult.ids.forEach(function (id) { getHit(id).channel = true; });
-  videoResult.ids.forEach(function (id) { getHit(id).videos++; });
+  results.forEach(function (r) {
+    r.ids.forEach(function (id) {
+      if (r.type === 'channel') getHit(id).channel = true;
+      else getHit(id).videos++;
+    });
+  });
 
-  // 두 결과를 번갈아 섞어서 중복 없이 모으기
+  // 결과를 번갈아 섞어서 중복 없이 모으기
   const existingIds = new Set(pool.map(function (c) { return c.id; }));
   const ids = [];
-  const maxLength = Math.max(channelResult.ids.length, videoResult.ids.length);
+  const maxLength = Math.max.apply(null, results.map(function (r) { return r.ids.length; }));
   for (let i = 0; i < maxLength; i++) {
-    [channelResult.ids[i], videoResult.ids[i]].forEach(function (id) {
+    results.forEach(function (r) {
+      const id = r.ids[i];
       if (id && !existingIds.has(id) && !ids.includes(id)) ids.push(id);
     });
   }
@@ -247,25 +263,29 @@ async function loadMore() {
   newChannels.forEach(function (c) { pool.push(c); });
 }
 
-// type: 'channel' = 채널 검색, 'video' = 조회수 높은 영상 검색
-async function searchIds(type, pageToken) {
+// 검색 한 단계 (채널 검색 또는 조회수 높은 영상 검색)
+async function runStep(step) {
   const params = {
     part: 'snippet',
-    type: type,
-    q: currentQuery,
+    type: step.type,
+    q: step.q,
     maxResults: '50',
     regionCode: 'KR',
     relevanceLanguage: 'ko',
     key: API_KEY
   };
-  if (type === 'video') params.order = 'viewCount';
-  if (pageToken) params.pageToken = pageToken;
+  if (step.type === 'video') params.order = 'viewCount';
+  if (step.token) params.pageToken = step.token;
 
   const data = await fetchJson('https://www.googleapis.com/youtube/v3/search?' + new URLSearchParams(params));
+  step.pages++;
+  step.token = data.nextPageToken || null;
+  if (!step.token || step.pages >= step.limit) step.done = true;
+
   const ids = (data.items || []).map(function (item) {
-    return type === 'channel' ? item.id.channelId : item.snippet.channelId;
+    return step.type === 'channel' ? item.id.channelId : item.snippet.channelId;
   });
-  return { ids: ids, token: data.nextPageToken || null };
+  return { type: step.type, ids: ids };
 }
 
 async function fetchJson(url) {
@@ -304,11 +324,10 @@ function toChannelData(channel) {
     email: emailMatch ? emailMatch[0] : null,
     korean: isKoreanChannel(info),
     uploadsId: uploads,
-    lastUpload: undefined   // 아직 확인 전
+    lastUpload: undefined
   };
 }
 
-// 한국 채널 판단: 국가가 KR이면 통과, 국가 없으면 한글 포함 여부로 판단
 function isKoreanChannel(info) {
   if (info.country) return info.country === 'KR';
   return /[가-힣]/.test(info.title + ' ' + (info.description || ''));
@@ -346,11 +365,12 @@ function matchesSize(c) {
   return c.subscribers >= range[0] && c.subscribers < range[1];
 }
 
-// 구독자 조건 + 적합도 조건 + 정렬
+// 적합도 높은 채널로 50개가 안 차면 관련 채널까지 포함
 function sortedResult() {
   const sortBy = sortSelect.value;
+  const threshold = strictCount() >= SHOW_COUNT ? MIN_SCORE : FALLBACK_SCORE;
   return pool
-    .filter(function (c) { return matchesSize(c) && score(c) >= MIN_SCORE; })
+    .filter(function (c) { return matchesSize(c) && score(c) >= threshold; })
     .sort(function (a, b) {
       if (sortBy === 'random') return a.order - b.order;
       if (sortBy === 'subscribers') return b.subscribers - a.subscribers;
@@ -393,7 +413,6 @@ function render() {
     list.appendChild(createCard(c));
   });
 
-  // 최근 업로드 날짜는 화면에 보이는 채널만 가져오기
   loadLastUploads(shown).then(function () {
     if (myRender === renderId) refreshUploadLabels();
   });
