@@ -519,3 +519,129 @@ a.channel:hover {
   color: #1a73e8;
   font-weight: bold;
 }
+/* ===== 첫 화면: 상단 메뉴 ===== */
+.site-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.logo {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #222;
+  text-decoration: none;
+}
+
+.logo span {
+  color: #ff4d4d;
+}
+
+.auth-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-link {
+  padding: 8px 12px;
+  color: #555;
+  font-size: 0.95rem;
+  text-decoration: none;
+}
+
+.nav-link:hover {
+  color: #222;
+}
+
+.nav-btn {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #ff4d4d;
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: bold;
+  text-decoration: none;
+}
+
+.nav-btn:hover {
+  background: #e63e3e;
+}
+
+/* ===== 첫 화면: 큰 제목 ===== */
+.hero {
+  padding: 48px 20px 32px;
+}
+
+.hero h1 {
+  font-size: 2.2rem;
+}
+
+.hero-badge {
+  display: inline-block;
+  margin-bottom: 16px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #fff0f0;
+  color: #ff4d4d;
+  font-size: 0.85rem;
+  font-weight: bold;
+}
+
+.cards {
+  flex: none;
+}
+
+/* ===== 첫 화면: 기능 소개 ===== */
+.features {
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 48px 20px 64px;
+}
+
+.features h2 {
+  text-align: center;
+  font-size: 1.4rem;
+  margin-bottom: 24px;
+}
+
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.feature {
+  background: #fff;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.feature .icon {
+  display: block;
+  font-size: 1.8rem;
+  margin-bottom: 12px;
+}
+
+.feature h3 {
+  font-size: 1rem;
+  margin-bottom: 6px;
+}
+
+.feature p {
+  color: #666;
+  font-size: 0.9rem;
+}
+
+/* 휴대폰 화면 */
+@media (max-width: 600px) {
+  .hero h1 {
+    font-size: 1.6rem;
+  }
+}

@@ -3,35 +3,70 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>유튜브 파인더</title>
+  <title>유튜브 파인더 | 목적에 맞는 유튜버 찾기</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-  <header class="hero">
-    <h1>어떤 유튜버를 찾고 계신가요?</h1>
-    <p>목적을 고르면 딱 맞는 채널을 추천해 드려요.</p>
+  <header class="site-header">
+    <a href="index.html" class="logo">▶ 유튜브 <span>파인더</span></a>
+    <nav class="auth-nav">
+      <a href="login.html" class="nav-link">로그인</a>
+      <a href="login.html?mode=signup" class="nav-btn">회원가입</a>
+    </nav>
   </header>
+
+  <section class="hero">
+    <span class="hero-badge">구독자 1만+ 한국 채널만 골라서</span>
+    <h1>어떤 유튜버를 찾고 계신가요?</h1>
+    <p>목적을 고르면 딱 맞는 채널을 찾아드려요.</p>
+  </section>
 
   <main class="cards">
     <a href="business.html" class="card">
       <span class="emoji">🤝</span>
-      <h2>오늘의 협업 유튜버</h2>
-      <p>브랜드와 잘 맞는 크리에이터를<br> 찾는 업무용</p>
+      <h2>협업할 유튜버 찾기</h2>
+      <p>브랜드와 잘 맞는 크리에이터를<br>지표로 비교해서 찾아요</p>
     </a>
 
     <a href="study.html" class="card">
       <span class="emoji">📚</span>
-      <h2>공부하는 유튜브</h2>
-      <p>믿고 배우는 강의형 채널 추천</p>
+      <h2>공부할 유튜버 찾기</h2>
+      <p>믿고 배울 수 있는<br>강의형 채널을 추천해요</p>
     </a>
 
     <a href="fun.html" class="card">
       <span class="emoji">🍿</span>
-      <h2>볼 게 없어요</h2>
-      <p>아직 몰랐던 새로운 채널 발견하기</p>
+      <h2>볼 게 없을 때</h2>
+      <p>기분에 맞는 새로운 채널을<br>랜덤으로 발견해요</p>
     </a>
   </main>
+
+  <section class="features">
+    <h2>유튜브 파인더로 할 수 있는 것</h2>
+    <div class="feature-grid">
+      <div class="feature">
+        <span class="icon">🎯</span>
+        <h3>적합도 순 추천</h3>
+        <p>검색어와 실제로 관련된 영상을 꾸준히 올리는 채널을 먼저 보여줘요.</p>
+      </div>
+      <div class="feature">
+        <span class="icon">📊</span>
+        <h3>지표로 비교</h3>
+        <p>구독자 규모, 영상당 평균 조회수로 채널을 한눈에 비교해요.</p>
+      </div>
+      <div class="feature">
+        <span class="icon">🕒</span>
+        <h3>최근 활동 확인</h3>
+        <p>마지막 업로드 날짜로 지금도 활동 중인 채널인지 알 수 있어요.</p>
+      </div>
+      <div class="feature">
+        <span class="icon">📥</span>
+        <h3>엑셀로 내려받기</h3>
+        <p>검색 결과를 파일로 저장해서 보고서나 협업 리스트로 써요.</p>
+      </div>
+    </div>
+  </section>
 
   <footer>
     <p>© 2026 유튜브 파인더</p>
