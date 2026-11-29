@@ -463,3 +463,48 @@ a.channel:hover {
   border-color: #ff4d4d;
   font-weight: bold;
 }
+/* ===== 엑셀 버튼 + 최근 업로드 ===== */
+.result-bar {
+  flex-wrap: wrap;
+}
+
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.export-btn {
+  padding: 8px 16px;
+  border: 1px solid #222;
+  border-radius: 999px;
+  background: #fff;
+  color: #222;
+  font-size: 0.9rem;
+  font-weight: bold;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.export-btn:hover {
+  background: #222;
+  color: #fff;
+}
+
+.export-btn[hidden] {
+  display: none;
+}
+
+.upload {
+  margin-top: 12px;
+  font-size: 0.85rem;
+  color: #555;
+}
+
+.upload.fresh {
+  color: #1a9e4b;
+}
+
+.upload.stale {
+  color: #d9534f;
+}
