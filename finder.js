@@ -6,15 +6,27 @@ const MOODS = SETTINGS.moods || {};
 const SHOW_EMAIL = SETTINGS.showEmail === true;
 const VIDEO_LABEL = SETTINGS.videoLabel || '영상 수';
 const AVG_LABEL = SETTINGS.avgLabel || '평균 조회수';
-const EXPANSIONS = SETTINGS.expansions || [' 리뷰', ' 추천', ' 후기'];  // 결과가 부족할 때 붙여볼 단어
+const EXPANSIONS = SETTINGS.expansions || [' 리뷰', ' 추천', ' 후기'];
+const CHECK_TOPIC = SETTINGS.checkTopic === true;               // 최근 영상으로 주제 일관성 검사
+const ALLOW_BROADCASTERS = SETTINGS.allowBroadcasters === true; // 방송사 채널 허용
+const EXTRA_BLOCK_WORDS = SETTINGS.blockWords || [];            // 페이지별 추가 제외 단어
 
 // ===== 공통 설정 (숫자만 바꿔서 조절할 수 있어요) =====
 const SHOW_COUNT = 50;          // 한 번에 보여줄 채널 수 (= 목표 후보 수)
 const MIN_SUBSCRIBERS = 10000;  // 최소 구독자 수
-const MAX_PAGES = 2;            // 원래 검색어로 넘겨볼 최대 페이지 수 (1페이지 = 채널 50 + 인기 영상 50)
-const KOREA_ONLY = true;        // 한국 채널만 (false로 바꾸면 전체)
+const MAX_PAGES = 2;            // 원래 검색어로 넘겨볼 최대 페이지 수
+const KOREA_ONLY = true;        // 한국 채널만
 const MIN_SCORE = 3;            // 적합도 높은 채널 기준
 const FALLBACK_SCORE = 2;       // 50개가 안 차면 이 점수까지 포함
+const RECENT_VIDEO_COUNT = 20;  // 주제 검사할 최근 영상 수
+
+// 항상 제외할 단어 (채널명·핸들 기준)
+const NEWS_WORDS = ['뉴스', 'news', '일보', '신문', 'ytn', '기자'];
+// 방송사 (심심 페이지는 허용)
+const BROADCAST_WORDS = ['kbs', 'mbc', 'sbs', 'jtbc', 'tvn', 'mbn', 'tv조선', '채널a', 'obs'];
+// 주제 판단에서 빼는 흔한 단어
+const GENERIC_WORDS = ['건강', '리뷰', '추천', '후기', '방법', '강의', '강좌', '브이로그', '유튜버',
+  '유튜브', '채널', '영상', '정보', '꿀팁', '기초', '일상', '모음', '효능', '먹방'];
 
 const SIZE_RANGES = {
   all: [MIN_SUBSCRIBERS, Infinity],
@@ -38,11 +50,12 @@ const rerollButtons = document.querySelectorAll('.reroll-btn');
 const exportButton = document.querySelector('.export-btn');
 
 // ===== 상태 =====
-let pool = [];               // 후보 채널 (1만 이상 + 한국)
-let hitInfo = new Map();     // 채널별 검색 적중 정보 (적합도 계산용)
-let plan = [];               // 검색 계획 (원래 검색어 → 확장 검색어)
+let pool = [];
+let hitInfo = new Map();
+let plan = [];
 let currentTopic = '';
 let topicTokens = [];
+let coreTokens = [];
 let currentSize = 'all';
 let offset = 0;
 let hasSearched = false;
@@ -122,6 +135,7 @@ async function runSearch(keyword) {
   input.value = keyword;
   currentTopic = keyword;
   topicTokens = makeTokens(keyword);
+  coreTokens = makeCoreTokens(topicTokens);
   pool = [];
   hitInfo = new Map();
   plan = buildPlan(keyword);
@@ -145,7 +159,7 @@ async function runSearch(keyword) {
   }
 }
 
-// ===== 다른 채널 보기 (다음 50개) =====
+// ===== 다른 채널 보기 =====
 async function reroll() {
   if (isLoading || !hasSearched) return;
   offset += SHOW_COUNT;
@@ -171,8 +185,6 @@ async function reroll() {
 }
 
 // ===== 검색 계획 =====
-// 1단계: 원래 검색어로 채널 검색 + 인기 영상 검색 (최대 MAX_PAGES 페이지)
-// 2단계: 그래도 부족하면 확장 검색어로 인기 영상 검색 (각 1페이지)
 function buildPlan(keyword) {
   const baseQuery = keyword + SUFFIX;
   const steps = [
@@ -189,7 +201,6 @@ function canLoadMore() {
   return plan.some(function (step) { return !step.done; });
 }
 
-// 조건에 맞는 채널이 needed개가 될 때까지 불러오기
 async function fillTo(needed) {
   while (eligibleCount() < needed && canLoadMore()) {
     showStatus('채널을 모으는 중이에요... (지금까지 ' + eligibleCount() + '개)');
@@ -205,7 +216,6 @@ function strictCount() {
   return pool.filter(function (c) { return matchesSize(c) && score(c) >= MIN_SCORE; }).length;
 }
 
-// 계획의 다음 단계 실행
 async function loadMore() {
   const baseSteps = plan.filter(function (s) { return s.base && !s.done; });
   const batch = baseSteps.length > 0
@@ -215,7 +225,6 @@ async function loadMore() {
 
   const results = await Promise.all(batch.map(runStep));
 
-  // 적합도 계산용 기록
   results.forEach(function (r) {
     r.ids.forEach(function (id) {
       if (r.type === 'channel') getHit(id).channel = true;
@@ -223,7 +232,6 @@ async function loadMore() {
     });
   });
 
-  // 결과를 번갈아 섞어서 중복 없이 모으기
   const existingIds = new Set(pool.map(function (c) { return c.id; }));
   const ids = [];
   const maxLength = Math.max.apply(null, results.map(function (r) { return r.ids.length; }));
@@ -235,7 +243,6 @@ async function loadMore() {
   }
   if (ids.length === 0) return;
 
-  // 채널 상세 정보 (한 번에 50개씩)
   const items = [];
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
@@ -248,13 +255,22 @@ async function loadMore() {
     (channelData.items || []).forEach(function (item) { items.push(item); });
   }
 
-  const newChannels = items
+  // 1차: 구독자·한국·뉴스/방송사 제외
+  let newChannels = items
     .map(toChannelData)
     .filter(function (c) {
       if (c.subscribers === null || c.subscribers < MIN_SUBSCRIBERS) return false;
       if (KOREA_ONLY && !c.korean) return false;
+      if (isBlocked(c)) return false;
       return true;
     });
+
+  // 2차: 최근 영상으로 주제 일관성 검사
+  if (CHECK_TOPIC && newChannels.length > 0) {
+    showStatus('채널 내용을 확인하는 중이에요... (' + newChannels.length + '개)');
+    await analyzeChannels(newChannels);
+    newChannels = newChannels.filter(passesTopic);
+  }
 
   newChannels.sort(function (a, b) { return ids.indexOf(a.id) - ids.indexOf(b.id); });
   const base = pool.length;
@@ -263,7 +279,6 @@ async function loadMore() {
   newChannels.forEach(function (c) { pool.push(c); });
 }
 
-// 검색 한 단계 (채널 검색 또는 조회수 높은 영상 검색)
 async function runStep(step) {
   const params = {
     part: 'snippet',
@@ -324,7 +339,9 @@ function toChannelData(channel) {
     email: emailMatch ? emailMatch[0] : null,
     korean: isKoreanChannel(info),
     uploadsId: uploads,
-    lastUpload: undefined
+    lastUpload: undefined,   // 아직 확인 전
+    topicHits: undefined,    // 최근 영상 중 관련 영상 수
+    recentCount: 0
   };
 }
 
@@ -333,10 +350,65 @@ function isKoreanChannel(info) {
   return /[가-힣]/.test(info.title + ' ' + (info.description || ''));
 }
 
+// ===== 1. 뉴스·방송사 제외 =====
+function isBlocked(c) {
+  const text = (c.title + ' ' + c.handle).toLowerCase().replace(/\s/g, '');
+  let words = NEWS_WORDS.concat(EXTRA_BLOCK_WORDS);
+  if (!ALLOW_BROADCASTERS) words = words.concat(BROADCAST_WORDS);
+  return words.some(function (w) { return text.includes(w.toLowerCase().replace(/\s/g, '')); });
+}
+
+// ===== 2. 주제 일관성 검사 =====
+async function analyzeChannels(channels) {
+  for (let i = 0; i < channels.length; i += 10) {
+    await Promise.all(channels.slice(i, i + 10).map(fetchRecentVideos));
+  }
+}
+
+async function fetchRecentVideos(c) {
+  if (!c.uploadsId) {
+    c.topicHits = null;
+    c.lastUpload = null;
+    return;
+  }
+  try {
+    const params = new URLSearchParams({
+      part: 'snippet,contentDetails',
+      playlistId: c.uploadsId,
+      maxResults: String(RECENT_VIDEO_COUNT),
+      key: API_KEY
+    });
+    const data = await fetchJson('https://www.googleapis.com/youtube/v3/playlistItems?' + params);
+    const items = data.items || [];
+    const titles = items.map(function (item) { return item.snippet.title.toLowerCase(); });
+
+    c.recentCount = titles.length;
+    c.topicHits = titles.filter(function (t) {
+      return coreTokens.some(function (k) { return t.includes(k); });
+    }).length;
+    c.lastUpload = items[0] ? (items[0].contentDetails.videoPublishedAt || null) : null;
+  } catch (error) {
+    c.topicHits = null;   // 확인 못 함 → 제외하지 않음
+    c.lastUpload = null;
+  }
+}
+
+// 최근 영상에 관련 주제가 하나도 없고, 채널명에도 없으면 제외
+function passesTopic(c) {
+  if (c.topicHits === null || c.topicHits === undefined) return true;
+  if (c.topicHits > 0) return true;
+  return coreTokens.some(function (k) { return c.titleLower.includes(k); });
+}
+
 // ===== 적합도 =====
 function makeTokens(text) {
   const tokens = text.toLowerCase().split(/\s+/).filter(function (t) { return t.length >= 2; });
   return tokens.length > 0 ? tokens : [text.toLowerCase()];
+}
+
+function makeCoreTokens(tokens) {
+  const core = tokens.filter(function (t) { return !GENERIC_WORDS.includes(t); });
+  return core.length > 0 ? core : tokens;
 }
 
 function getHit(id) {
@@ -353,6 +425,7 @@ function score(c) {
   });
   if (hit.channel) s += 3;
   s += Math.min(hit.videos, 3) * 2;
+  if (typeof c.topicHits === 'number') s += Math.min(c.topicHits, 5);
   return s;
 }
 
@@ -365,7 +438,6 @@ function matchesSize(c) {
   return c.subscribers >= range[0] && c.subscribers < range[1];
 }
 
-// 적합도 높은 채널로 50개가 안 차면 관련 채널까지 포함
 function sortedResult() {
   const sortBy = sortSelect.value;
   const threshold = strictCount() >= SHOW_COUNT ? MIN_SCORE : FALLBACK_SCORE;
@@ -389,7 +461,7 @@ function render() {
   if (pool.length === 0) {
     countText.textContent = '';
     setActionsVisible(false);
-    showStatus('조건에 맞는 한국 채널(구독자 1만 명 이상)을 찾지 못했어요. 다른 검색어를 입력해 보세요.');
+    showStatus('조건에 맞는 채널을 찾지 못했어요. 다른 검색어를 입력해 보세요.');
     return;
   }
 
@@ -452,6 +524,14 @@ function createCard(c) {
   card.querySelector('.desc').textContent = c.description;
   setUploadText(card.querySelector('.upload'), c);
 
+  if (CHECK_TOPIC && typeof c.topicHits === 'number' && c.recentCount > 0) {
+    const fit = document.createElement('p');
+    fit.className = 'fit';
+    fit.textContent = '📌 최근 영상 ' + c.recentCount + '개 중 ' + c.topicHits + '개 관련';
+    if (c.topicHits >= Math.ceil(c.recentCount / 4)) fit.classList.add('high');
+    card.appendChild(fit);
+  }
+
   if (SHOW_EMAIL) {
     const contact = document.createElement('p');
     contact.className = 'contact';
@@ -467,7 +547,7 @@ function createCard(c) {
   return card;
 }
 
-// ===== 최근 업로드 날짜 =====
+// ===== 최근 업로드 날짜 (주제 검사를 안 하는 페이지용) =====
 async function loadLastUploads(channels) {
   const targets = channels.filter(function (c) { return c.lastUpload === undefined; });
   for (let i = 0; i < targets.length; i += 10) {
@@ -536,14 +616,15 @@ async function exportCsv() {
   if (result.length === 0) return;
 
   isLoading = true;
-  showStatus('엑셀 파일을 만드는 중이에요... (채널 ' + result.length + '개의 최근 업로드 날짜 확인 중)');
+  showStatus('엑셀 파일을 만드는 중이에요... (채널 ' + result.length + '개)');
   try {
     await loadLastUploads(result);
   } finally {
     isLoading = false;
   }
 
-  const rows = [['채널명', '핸들', '구독자', '영상 수', '평균 조회수', '최근 업로드', '이메일', '채널 링크', '소개']];
+  const rows = [['채널명', '핸들', '구독자', '영상 수', '평균 조회수', '최근 업로드',
+    '최근 영상 중 관련 수', '이메일', '채널 링크', '소개']];
   result.forEach(function (c) {
     rows.push([
       c.title,
@@ -552,6 +633,7 @@ async function exportCsv() {
       c.videos,
       c.avgViews,
       c.lastUpload ? c.lastUpload.slice(0, 10) : '',
+      typeof c.topicHits === 'number' ? c.topicHits + '/' + c.recentCount : '',
       c.email || '',
       'https://www.youtube.com/channel/' + c.id,
       c.description.replace(/\s+/g, ' ').slice(0, 200)
