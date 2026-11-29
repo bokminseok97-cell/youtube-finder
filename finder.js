@@ -27,7 +27,17 @@ const BROADCAST_WORDS = ['kbs', 'mbc', 'sbs', 'jtbc', 'tvn', 'mbn', 'tv조선', 
 // 주제 판단에서 빼는 흔한 단어
 const GENERIC_WORDS = ['건강', '리뷰', '추천', '후기', '방법', '강의', '강좌', '브이로그', '유튜버',
   '유튜브', '채널', '영상', '정보', '꿀팁', '기초', '일상', '모음', '효능', '먹방'];
-
+// 비슷한 말 사전 (자유롭게 추가해도 돼요. 소문자로 적기)
+const SYNONYMS = {
+  '건강기능식품': ['건기식', '영양제', '건강식품', '보충제', '비타민', '유산균', '오메가3', '루테인', '콜라겐'],
+  '영양제': ['건기식', '건강기능식품', '비타민', '유산균', '보충제'],
+  '전립선': ['비뇨', '전립선비대', '소변', '남성건강'],
+  '다이어트': ['체중', '살빼', '감량', '식단'],
+  '과일즙': ['착즙', '주스', '과일주스', '즙'],
+  '홈트': ['홈트레이닝', '운동', '스트레칭'],
+  '엑셀': ['excel', '스프레드시트', '함수'],
+  '파이썬': ['python', '코딩']
+};
 const SIZE_RANGES = {
   all: [MIN_SUBSCRIBERS, Infinity],
   small: [10000, 100000],
@@ -397,7 +407,15 @@ async function fetchRecentVideos(c) {
 function passesTopic(c) {
   if (c.topicHits === null || c.topicHits === undefined) return true;
   if (c.topicHits > 0) return true;
-  return coreTokens.some(function (k) { return c.titleLower.includes(k); });
+
+  // 유튜브 채널 검색에서 직접 잡힌 채널은 유지
+  const hit = hitInfo.get(c.id);
+  if (hit && hit.channel) return true;
+
+  // 채널명이나 소개에 검색어(비슷한 말 포함)가 있으면 유지
+  return coreTokens.some(function (k) {
+    return c.titleLower.includes(k) || c.descLower.includes(k);
+  });
 }
 
 // ===== 적합도 =====
@@ -407,8 +425,21 @@ function makeTokens(text) {
 }
 
 function makeCoreTokens(tokens) {
-  const core = tokens.filter(function (t) { return !GENERIC_WORDS.includes(t); });
-  return core.length > 0 ? core : tokens;
+  let core = tokens.filter(function (t) { return !GENERIC_WORDS.includes(t); });
+  if (core.length === 0) core = tokens;
+
+  // 비슷한 말까지 포함
+  const expanded = core.slice();
+  core.forEach(function (t) {
+    Object.keys(SYNONYMS).forEach(function (key) {
+      if (t.includes(key)) {
+        SYNONYMS[key].forEach(function (s) {
+          if (!expanded.includes(s)) expanded.push(s);
+        });
+      }
+    });
+  });
+  return expanded;
 }
 
 function getHit(id) {
