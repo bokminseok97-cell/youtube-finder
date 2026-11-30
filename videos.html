@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>최신 영상 찾기 | 유튜브 파인더</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header class="page-header">
+    <a href="index.html" class="back">← 처음으로</a>
+    <h1>🎬 최신 영상 찾기</h1>
+    <p>주제를 검색하면 최근에 올라온 영상부터 업로드 날짜와 함께 보여드려요.</p>
+  </header>
+
+  <section class="search-area">
+    <form id="search-form" class="search-form">
+      <input type="text" id="search" class="search-input" placeholder="예: 노션, 챗GPT, 엑셀 피벗">
+      <button type="submit" class="search-btn">검색</button>
+    </form>
+
+    <div class="video-options">
+      <select id="sort" class="sort-select">
+        <option value="date">최신순</option>
+        <option value="viewCount">조회수순</option>
+        <option value="relevance">관련도순</option>
+      </select>
+      <select id="period" class="sort-select">
+        <option value="any">전체 기간</option>
+        <option value="today">오늘</option>
+        <option value="week">최근 7일</option>
+        <option value="month">최근 30일</option>
+        <option value="year">최근 1년</option>
+      </select>
+      <select id="duration" class="sort-select">
+        <option value="any">전체 길이</option>
+        <option value="short">4분 미만 (쇼츠 위주)</option>
+        <option value="medium">4~20분</option>
+        <option value="long">20분 이상</option>
+      </select>
+      <label class="check-label">
+        <input type="checkbox" id="lecture-only">
+        강의 영상만
+      </label>
+    </div>
+
+    <div class="result-bar">
+      <p id="count" class="result-count"></p>
+      <div class="result-actions">
+        <button class="export-btn" hidden>📥 엑셀로 내려받기</button>
+      </div>
+    </div>
+    <p id="status" class="status">검색어를 입력하고 Enter를 눌러보세요.</p>
+  </section>
+
+  <main id="video-list" class="video-list"></main>
+
+  <div class="more-area">
+    <button id="more-btn" class="reroll-btn" hidden>더 보기</button>
+  </div>
+
+  <footer>
+    <p>© 2026 유튜브 파인더</p>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="video.js"></script>
+
+</body>
+</html>
