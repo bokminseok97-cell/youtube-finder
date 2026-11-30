@@ -20,6 +20,12 @@
       <button type="submit" class="search-btn">검색</button>
     </form>
 
+    <div class="format-tabs">
+      <button class="filter-btn format-btn active" data-format="all">전체</button>
+      <button class="filter-btn format-btn" data-format="long">🎬 롱폼</button>
+      <button class="filter-btn format-btn" data-format="short">📱 숏폼</button>
+    </div>
+
     <div class="video-options">
       <select id="sort" class="sort-select">
         <option value="date">최신순</option>
@@ -32,12 +38,6 @@
         <option value="week">최근 7일</option>
         <option value="month">최근 30일</option>
         <option value="year">최근 1년</option>
-      </select>
-      <select id="duration" class="sort-select">
-        <option value="any">전체 길이</option>
-        <option value="short">4분 미만 (쇼츠 위주)</option>
-        <option value="medium">4~20분</option>
-        <option value="long">20분 이상</option>
       </select>
       <label class="check-label">
         <input type="checkbox" id="lecture-only">
