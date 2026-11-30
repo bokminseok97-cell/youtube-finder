@@ -861,3 +861,12 @@ a.channel:hover {
 .hero p {
   font-size: 1.05rem;
 }
+/* ===== 질문 버튼 ↔ 큰 제목 사이 여백 ===== */
+.hero h1 {
+  margin-top: 48px;
+}
+
+/* 질문 버튼끼리 간격 */
+.question-pill {
+  margin: 6px;
+}
