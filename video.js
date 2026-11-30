@@ -1,5 +1,18 @@
 // ===== 최신 영상 찾기 =====
 const KOREAN_ONLY = true;   // 한국어 제목 영상만
+const MIN_SCORE = 3;        // 적합도 최소 점수 (높일수록 엄격)
+
+// 비슷한 말 사전 (소문자로 적기, 자유롭게 추가)
+const SYNONYMS = {
+  '노션': ['notion'],
+  '챗gpt': ['chatgpt', 'gpt', '챗지피티'],
+  '엑셀': ['excel'],
+  '파이썬': ['python'],
+  '피그마': ['figma'],
+  '포토샵': ['photoshop'],
+  '프리미어': ['premiere', '프리미어프로'],
+  '구글시트': ['google sheets', '스프레드시트']
+};
 
 const form = document.querySelector('#search-form');
 const input = document.querySelector('#search');
@@ -10,16 +23,21 @@ const sortSelect = document.querySelector('#sort');
 const periodSelect = document.querySelector('#period');
 const durationSelect = document.querySelector('#duration');
 const lectureCheck = document.querySelector('#lecture-only');
+const showAllCheck = document.querySelector('#show-all');
 const moreButton = document.querySelector('#more-btn');
 const exportButton = document.querySelector('.export-btn');
 
+const ORDERS = ['date', 'relevance', 'viewCount'];
+const PERIOD_DAYS = { today: 1, week: 7, month: 30, year: 365 };
+
 let videos = [];
-let nextPageToken = null;
+let pageTokens = {};
+let relevanceRank = new Map();
 let currentKeyword = '';
+let keywordTokens = [];
+let synonymTokens = [];
 let hasSearched = false;
 let isLoading = false;
-
-const PERIOD_DAYS = { today: 1, week: 7, month: 30, year: 365 };
 
 // ===== 버튼 연결 =====
 form.addEventListener('submit', function (event) {
@@ -28,12 +46,16 @@ form.addEventListener('submit', function (event) {
   if (keyword) runSearch(keyword);
 });
 
-// 옵션을 바꾸면 같은 검색어로 다시 검색
-[sortSelect, periodSelect, durationSelect, lectureCheck].forEach(function (el) {
+// 기간·길이·강의만 → 다시 검색
+[periodSelect, durationSelect, lectureCheck].forEach(function (el) {
   el.addEventListener('change', function () {
     if (hasSearched) runSearch(currentKeyword);
   });
 });
+
+// 정렬·관련 낮은 영상 보기 → 화면만 다시 그리기 (사용량 0)
+sortSelect.addEventListener('change', render);
+showAllCheck.addEventListener('change', render);
 
 moreButton.addEventListener('click', loadMore);
 exportButton.addEventListener('click', exportCsv);
@@ -42,17 +64,20 @@ exportButton.addEventListener('click', exportCsv);
 async function runSearch(keyword) {
   if (isLoading) return;
   currentKeyword = keyword;
+  keywordTokens = makeTokens(keyword);
+  synonymTokens = makeSynonyms(keywordTokens);
   videos = [];
-  nextPageToken = null;
+  pageTokens = {};
+  relevanceRank = new Map();
   list.innerHTML = '';
   countText.textContent = '';
-  setActionsVisible(false);
+  exportButton.hidden = true;
   moreButton.hidden = true;
   showStatus('유튜브에서 "' + keyword + '" 영상을 찾는 중이에요...');
 
   isLoading = true;
   try {
-    await fetchPage();
+    await fetchPage(true);
     hasSearched = true;
     render();
   } catch (error) {
@@ -64,11 +89,11 @@ async function runSearch(keyword) {
 }
 
 async function loadMore() {
-  if (isLoading || !nextPageToken) return;
+  if (isLoading || !hasMore()) return;
   isLoading = true;
   moreButton.textContent = '불러오는 중...';
   try {
-    await fetchPage();
+    await fetchPage(false);
     render();
   } catch (error) {
     console.error(error);
@@ -79,15 +104,56 @@ async function loadMore() {
   }
 }
 
-// 영상 50개 검색 → 조회수·길이 등 상세 정보 가져오기
-async function fetchPage() {
+function hasMore() {
+  return ORDERS.some(function (o) { return pageTokens[o]; });
+}
+
+// 최신순·관련도순·조회수순을 동시에 검색해서 모으기
+async function fetchPage(first) {
+  const targets = ORDERS.filter(function (o) { return first || pageTokens[o]; });
+  const results = await Promise.all(targets.map(searchByOrder));
+
+  // 유튜브 관련도 순위 기록 (적합도 계산용)
+  results.forEach(function (r) {
+    if (r.order !== 'relevance') return;
+    r.ids.forEach(function (id) {
+      if (!relevanceRank.has(id)) relevanceRank.set(id, relevanceRank.size);
+    });
+  });
+
+  const existing = new Set(videos.map(function (v) { return v.id; }));
+  const ids = [];
+  results.forEach(function (r) {
+    r.ids.forEach(function (id) {
+      if (id && !existing.has(id) && !ids.includes(id)) ids.push(id);
+    });
+  });
+  if (ids.length === 0) return;
+
+  // 상세 정보 (한 번에 50개씩)
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    const detailParams = new URLSearchParams({
+      part: 'snippet,statistics,contentDetails',
+      id: chunk.join(','),
+      key: API_KEY
+    });
+    const detailData = await fetchJson('https://www.googleapis.com/youtube/v3/videos?' + detailParams);
+    (detailData.items || [])
+      .map(toVideoData)
+      .filter(function (v) { return !KOREAN_ONLY || /[가-힣]/.test(v.title); })
+      .forEach(function (v) { videos.push(v); });
+  }
+}
+
+async function searchByOrder(order) {
   const query = currentKeyword + (lectureCheck.checked ? ' 강의' : '');
   const params = {
     part: 'snippet',
     type: 'video',
     q: query,
     maxResults: '50',
-    order: sortSelect.value,
+    order: order,
     regionCode: 'KR',
     relevanceLanguage: 'ko',
     key: API_KEY
@@ -98,31 +164,13 @@ async function fetchPage() {
     params.publishedAfter = new Date(Date.now() - days * 86400000).toISOString();
   }
   if (durationSelect.value !== 'any') params.videoDuration = durationSelect.value;
-  if (nextPageToken) params.pageToken = nextPageToken;
+  if (pageTokens[order]) params.pageToken = pageTokens[order];
 
-  const searchData = await fetchJson('https://www.googleapis.com/youtube/v3/search?' + new URLSearchParams(params));
-  nextPageToken = searchData.nextPageToken || null;
+  const data = await fetchJson('https://www.googleapis.com/youtube/v3/search?' + new URLSearchParams(params));
+  pageTokens[order] = data.nextPageToken || null;
 
-  const existing = new Set(videos.map(function (v) { return v.id; }));
-  const ids = (searchData.items || [])
-    .map(function (item) { return item.id.videoId; })
-    .filter(function (id) { return id && !existing.has(id); });
-  if (ids.length === 0) return;
-
-  const detailParams = new URLSearchParams({
-    part: 'snippet,statistics,contentDetails',
-    id: ids.join(','),
-    key: API_KEY
-  });
-  const detailData = await fetchJson('https://www.googleapis.com/youtube/v3/videos?' + detailParams);
-  const items = (detailData.items || []).map(toVideoData);
-
-  // 검색 결과 순서 유지
-  items.sort(function (a, b) { return ids.indexOf(a.id) - ids.indexOf(b.id); });
-
-  items
-    .filter(function (v) { return !KOREAN_ONLY || /[가-힣]/.test(v.title); })
-    .forEach(function (v) { videos.push(v); });
+  const ids = (data.items || []).map(function (item) { return item.id.videoId; });
+  return { order: order, ids: ids };
 }
 
 async function fetchJson(url) {
@@ -143,8 +191,10 @@ function toVideoData(item) {
   return {
     id: item.id,
     title: info.title,
+    titleLower: info.title.toLowerCase(),
+    descLower: (info.description || '').toLowerCase(),
     channelTitle: info.channelTitle,
-    channelId: info.channelId,
+    channelLower: (info.channelTitle || '').toLowerCase(),
     publishedAt: info.publishedAt,
     thumbnail: thumb,
     views: Number(stats.viewCount) || 0,
@@ -154,24 +204,86 @@ function toVideoData(item) {
   };
 }
 
+// ===== 적합도 =====
+function makeTokens(text) {
+  const tokens = text.toLowerCase().split(/\s+/).filter(function (t) { return t.length >= 2; });
+  return tokens.length > 0 ? tokens : [text.toLowerCase()];
+}
+
+function makeSynonyms(tokens) {
+  const result = [];
+  tokens.forEach(function (t) {
+    Object.keys(SYNONYMS).forEach(function (key) {
+      if (t.includes(key)) {
+        SYNONYMS[key].forEach(function (s) {
+          if (!result.includes(s)) result.push(s);
+        });
+      }
+    });
+  });
+  return result;
+}
+
+function score(v) {
+  let s = 0;
+  keywordTokens.forEach(function (t) {
+    if (v.titleLower.includes(t)) s += 4;
+    else if (v.descLower.includes(t)) s += 1;
+    if (v.channelLower.includes(t)) s += 1;
+  });
+  synonymTokens.forEach(function (t) {
+    if (v.titleLower.includes(t)) s += 2;
+  });
+  const rank = relevanceRank.get(v.id);
+  if (rank !== undefined) {
+    if (rank < 10) s += 2;
+    else if (rank < 30) s += 1;
+  }
+  return s;
+}
+
+function fitLevel(s) {
+  if (s >= 8) return { text: '적합도 높음', cls: 'high' };
+  if (s >= MIN_SCORE) return { text: '적합도 보통', cls: 'mid' };
+  return { text: '적합도 낮음', cls: 'low' };
+}
+
 // ===== 화면 그리기 =====
 function render() {
+  if (!hasSearched) return;
   list.innerHTML = '';
 
-  if (videos.length === 0) {
+  const visible = showAllCheck.checked
+    ? videos.slice()
+    : videos.filter(function (v) { return score(v) >= MIN_SCORE; });
+  const hiddenCount = videos.length - visible.length;
+
+  const sortBy = sortSelect.value;
+  visible.sort(function (a, b) {
+    if (sortBy === 'viewCount') return b.views - a.views;
+    if (sortBy === 'relevance') {
+      return (score(b) - score(a)) || (new Date(b.publishedAt) - new Date(a.publishedAt));
+    }
+    return new Date(b.publishedAt) - new Date(a.publishedAt);
+  });
+
+  if (visible.length === 0) {
     countText.textContent = '';
-    setActionsVisible(false);
-    moreButton.hidden = true;
-    showStatus('조건에 맞는 영상이 없어요. 기간을 늘리거나 다른 검색어를 입력해 보세요.');
+    exportButton.hidden = true;
+    moreButton.hidden = !hasMore();
+    showStatus(hiddenCount > 0
+      ? '관련도가 높은 영상이 없어요. "관련 낮은 영상도 보기"를 켜거나 다른 검색어를 입력해 보세요.'
+      : '조건에 맞는 영상이 없어요. 기간을 늘리거나 다른 검색어를 입력해 보세요.');
     return;
   }
 
   hideStatus();
-  countText.textContent = '🎬 ' + currentKeyword + ' · 영상 ' + videos.length + '개';
-  setActionsVisible(true);
-  moreButton.hidden = !nextPageToken;
+  countText.textContent = '🎬 ' + currentKeyword + ' · 영상 ' + visible.length + '개' +
+    (hiddenCount > 0 ? ' (관련 낮은 ' + hiddenCount + '개 숨김)' : '');
+  exportButton.hidden = false;
+  moreButton.hidden = !hasMore();
 
-  videos.forEach(function (v) {
+  visible.forEach(function (v) {
     list.appendChild(createCard(v));
   });
 }
@@ -193,6 +305,7 @@ function createCard(v) {
       <p class="video-channel"></p>
       <p class="video-meta"></p>
       <p class="video-date"></p>
+      <p class="video-fit"><span class="fit-label"></span></p>
     </div>
   `;
 
@@ -212,6 +325,11 @@ function createCard(v) {
     dateEl.prepend(badge);
   }
 
+  const level = fitLevel(score(v));
+  const fitEl = card.querySelector('.fit-label');
+  fitEl.textContent = '🎯 ' + level.text;
+  fitEl.classList.add(level.cls);
+
   const durationEl = card.querySelector('.duration');
   if (v.seconds > 0) {
     durationEl.textContent = formatDuration(v.seconds);
@@ -222,12 +340,15 @@ function createCard(v) {
   return card;
 }
 
-// ===== 엑셀(CSV) 내려받기 =====
+// ===== 엑셀(CSV) 내려받기 (지금 화면의 정렬 그대로) =====
 function exportCsv() {
-  if (videos.length === 0) return;
+  const cards = list.querySelectorAll('.video-card');
+  if (cards.length === 0) return;
+  const shownIds = Array.from(cards).map(function (c) { return c.href.split('v=')[1]; });
+  const shown = shownIds.map(function (id) { return videos.find(function (v) { return v.id === id; }); });
 
-  const rows = [['업로드일', '제목', '채널', '조회수', '좋아요', '댓글', '길이', '영상 링크']];
-  videos.forEach(function (v) {
+  const rows = [['업로드일', '제목', '채널', '조회수', '좋아요', '댓글', '길이', '적합도', '영상 링크']];
+  shown.forEach(function (v) {
     rows.push([
       formatDate(v.publishedAt),
       v.title,
@@ -236,6 +357,7 @@ function exportCsv() {
       v.likes,
       v.comments,
       v.seconds > 0 ? formatDuration(v.seconds) : '',
+      fitLevel(score(v)).text,
       'https://www.youtube.com/watch?v=' + v.id
     ]);
   });
@@ -321,8 +443,4 @@ function showError(error) {
   } else {
     showStatus('검색 중 문제가 생겼어요: ' + error.message);
   }
-}
-
-function setActionsVisible(visible) {
-  exportButton.hidden = !visible;
 }

@@ -23,8 +23,8 @@
     <div class="video-options">
       <select id="sort" class="sort-select">
         <option value="date">최신순</option>
+        <option value="relevance">적합도순</option>
         <option value="viewCount">조회수순</option>
-        <option value="relevance">관련도순</option>
       </select>
       <select id="period" class="sort-select">
         <option value="any">전체 기간</option>
@@ -42,6 +42,10 @@
       <label class="check-label">
         <input type="checkbox" id="lecture-only">
         강의 영상만
+      </label>
+      <label class="check-label">
+        <input type="checkbox" id="show-all">
+        관련 낮은 영상도 보기
       </label>
     </div>
 
