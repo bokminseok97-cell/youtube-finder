@@ -870,3 +870,175 @@ a.channel:hover {
 .question-pill {
   margin: 6px;
 }
+/* ===== 상단 메뉴: 로그인 상태 ===== */
+.nav-user {
+  font-size: 0.95rem;
+  font-weight: bold;
+  color: #222;
+}
+
+.nav-logout {
+  border: none;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* ===== 로그인 페이지 ===== */
+.auth-wrap {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 40px 20px 60px;
+}
+
+.auth-box {
+  width: 100%;
+  max-width: 400px;
+  background: #fff;
+  border-radius: 20px;
+  padding: 32px 28px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+}
+
+.auth-tabs {
+  display: flex;
+  margin-bottom: 24px;
+  border-bottom: 1px solid #eee;
+}
+
+.auth-tab {
+  flex: 1;
+  padding: 12px;
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: #999;
+  font-size: 1rem;
+  font-weight: bold;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.auth-tab.active {
+  color: #ff4d4d;
+  border-bottom-color: #ff4d4d;
+}
+
+.google-btn {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 0.95rem;
+  font-weight: bold;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.google-btn:hover {
+  background: #f7f7f8;
+}
+
+.google-g {
+  color: #4285f4;
+  font-weight: 800;
+  margin-right: 6px;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0;
+  color: #aaa;
+  font-size: 0.85rem;
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #eee;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.auth-input {
+  padding: 13px 16px;
+  border: 1px solid #ddd;
+  border-radius: 12px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  outline: none;
+}
+
+.auth-input:focus {
+  border-color: #ff4d4d;
+}
+
+.auth-submit {
+  margin-top: 6px;
+  padding: 14px;
+  border: none;
+  border-radius: 12px;
+  background: #ff4d4d;
+  color: #fff;
+  font-size: 1rem;
+  font-weight: bold;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.auth-submit:hover {
+  background: #e63e3e;
+}
+
+.auth-submit:disabled {
+  background: #ffb3b3;
+  cursor: default;
+}
+
+.text-btn {
+  display: block;
+  margin: 14px auto 0;
+  border: none;
+  background: none;
+  color: #888;
+  font-size: 0.85rem;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.text-btn:hover {
+  color: #222;
+}
+
+.auth-message {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 0.9rem;
+  color: #d9534f;
+  min-height: 1.2em;
+}
+
+.auth-message.info {
+  color: #888;
+}
+
+.auth-message.success {
+  color: #1a9e4b;
+}
+
+/* 로그인/회원가입 탭에 따라 보이는 칸 */
+.auth-box[data-mode="login"] .signup-only,
+.auth-box[data-mode="signup"] .login-only {
+  display: none;
+}
