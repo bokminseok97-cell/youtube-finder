@@ -1,9 +1,9 @@
 // ===== 최신 영상 찾기 =====
-const KOREAN_ONLY = true;     // 한국어 제목 영상만
-const MIN_SCORE = 3;          // 적합도 최소 점수 (높일수록 엄격)
-const SHORTS_MAX_SECONDS = 180; // 3분 이하 = 숏폼
+const KOREAN_ONLY = true;
+const MIN_SCORE = 3;
+const SHORTS_MAX_SECONDS = 180;
+const GUEST_COUNT = 10;        // 비로그인 사용자: 보여줄 영상 수
 
-// 비슷한 말 사전 (소문자로 적기, 자유롭게 추가)
 const SYNONYMS = {
   '노션': ['notion'],
   '챗gpt': ['chatgpt', 'gpt', '챗지피티'],
@@ -28,20 +28,36 @@ const formatButtons = document.querySelectorAll('.format-btn');
 const moreButton = document.querySelector('#more-btn');
 const exportButton = document.querySelector('.export-btn');
 
-const ORDERS = ['date', 'relevance', 'viewCount'];
+const ALL_ORDERS = ['date', 'relevance', 'viewCount'];
 const PERIOD_DAYS = { today: 1, week: 7, month: 30, year: 365 };
 const FORMAT_LABELS = { all: '', long: ' · 롱폼', short: ' · 숏폼' };
 
 let videos = [];
 let pageTokens = {};
+let usedOrders = [];
 let relevanceRank = new Map();
 let currentKeyword = '';
 let keywordTokens = [];
 let synonymTokens = [];
 let currentFormat = 'all';
-let searchedShort = false;   // 마지막 검색을 "짧은 영상만"으로 했는지
+let searchedShort = false;
 let hasSearched = false;
 let isLoading = false;
+
+// ===== 로그인 상태 =====
+function isLoggedIn() {
+  return !!window.currentUser;
+}
+
+// 로그인하면 전체 검색으로 다시 불러오기
+window.addEventListener('authchange', function () {
+  if (!hasSearched || isLoading) return;
+  if (isLoggedIn() && usedOrders.length < ALL_ORDERS.length) {
+    runSearch(currentKeyword);
+  } else {
+    render();
+  }
+});
 
 // ===== 버튼 연결 =====
 form.addEventListener('submit', function (event) {
@@ -50,18 +66,15 @@ form.addEventListener('submit', function (event) {
   if (keyword) runSearch(keyword);
 });
 
-// 기간·강의만 → 다시 검색
 [periodSelect, lectureCheck].forEach(function (el) {
   el.addEventListener('change', function () {
     if (hasSearched) runSearch(currentKeyword);
   });
 });
 
-// 정렬·관련 낮은 영상 보기 → 화면만 다시 그리기 (사용량 0)
 sortSelect.addEventListener('change', render);
 showAllCheck.addEventListener('change', render);
 
-// 전체 / 롱폼 / 숏폼
 formatButtons.forEach(function (button) {
   button.addEventListener('click', function () {
     if (isLoading) return;
@@ -71,7 +84,7 @@ formatButtons.forEach(function (button) {
 
     const needShort = currentFormat === 'short';
     if (hasSearched && needShort !== searchedShort) {
-      runSearch(currentKeyword);   // 숏폼 ↔ 다른 것 전환 시에만 다시 검색
+      runSearch(currentKeyword);
     } else {
       render();
     }
@@ -88,6 +101,7 @@ async function runSearch(keyword) {
   keywordTokens = makeTokens(keyword);
   synonymTokens = makeSynonyms(keywordTokens);
   searchedShort = currentFormat === 'short';
+  usedOrders = isLoggedIn() ? ALL_ORDERS.slice() : ['relevance'];  // 비로그인: 검색 1번만
   videos = [];
   pageTokens = {};
   relevanceRank = new Map();
@@ -111,7 +125,7 @@ async function runSearch(keyword) {
 }
 
 async function loadMore() {
-  if (isLoading || !hasMore()) return;
+  if (isLoading || !hasMore() || !isLoggedIn()) return;
   isLoading = true;
   moreButton.textContent = '불러오는 중...';
   try {
@@ -127,11 +141,11 @@ async function loadMore() {
 }
 
 function hasMore() {
-  return ORDERS.some(function (o) { return pageTokens[o]; });
+  return usedOrders.some(function (o) { return pageTokens[o]; });
 }
 
 async function fetchPage(first) {
-  const targets = ORDERS.filter(function (o) { return first || pageTokens[o]; });
+  const targets = usedOrders.filter(function (o) { return first || pageTokens[o]; });
   const results = await Promise.all(targets.map(searchByOrder));
 
   results.forEach(function (r) {
@@ -182,7 +196,7 @@ async function searchByOrder(order) {
   if (days) {
     params.publishedAfter = new Date(Date.now() - days * 86400000).toISOString();
   }
-  if (searchedShort) params.videoDuration = 'short';   // 숏폼이면 짧은 영상만 검색
+  if (searchedShort) params.videoDuration = 'short';
   if (pageTokens[order]) params.pageToken = pageTokens[order];
 
   const data = await fetchJson('https://www.googleapis.com/youtube/v3/search?' + new URLSearchParams(params));
@@ -224,7 +238,6 @@ function toVideoData(item) {
   };
 }
 
-// 숏폼 판단: 3분 이하이거나 #shorts 태그
 function isShort(v) {
   if (v.seconds > 0 && v.seconds <= SHORTS_MAX_SECONDS) return true;
   return /#shorts?\b/.test(v.titleLower + ' ' + v.descLower);
@@ -284,15 +297,16 @@ function fitLevel(s) {
 function render() {
   if (!hasSearched) return;
   list.innerHTML = '';
+  const loggedIn = isLoggedIn();
 
   const inFormat = videos.filter(matchesFormat);
-  const visible = showAllCheck.checked
+  const filtered = showAllCheck.checked
     ? inFormat.slice()
     : inFormat.filter(function (v) { return score(v) >= MIN_SCORE; });
-  const hiddenCount = inFormat.length - visible.length;
+  const hiddenCount = inFormat.length - filtered.length;
 
   const sortBy = sortSelect.value;
-  visible.sort(function (a, b) {
+  filtered.sort(function (a, b) {
     if (sortBy === 'viewCount') return b.views - a.views;
     if (sortBy === 'relevance') {
       return (score(b) - score(a)) || (new Date(b.publishedAt) - new Date(a.publishedAt));
@@ -300,30 +314,56 @@ function render() {
     return new Date(b.publishedAt) - new Date(a.publishedAt);
   });
 
-  if (visible.length === 0) {
+  if (filtered.length === 0) {
     countText.textContent = '';
     exportButton.hidden = true;
-    moreButton.hidden = !hasMore();
+    moreButton.hidden = !(loggedIn && hasMore());
     if (inFormat.length === 0) {
-      showStatus(currentFormat === 'long'
-        ? '롱폼 영상이 없어요. "더 보기"로 더 불러오거나 다른 검색어를 입력해 보세요.'
-        : '조건에 맞는 영상이 없어요. 기간을 늘리거나 다른 검색어를 입력해 보세요.');
+      showStatus('조건에 맞는 영상이 없어요. 기간을 늘리거나 다른 검색어를 입력해 보세요.');
     } else {
       showStatus('관련도가 높은 영상이 없어요. "관련 낮은 영상도 보기"를 켜거나 다른 검색어를 입력해 보세요.');
     }
     return;
   }
 
+  const visible = loggedIn ? filtered : filtered.slice(0, GUEST_COUNT);
+
   hideStatus();
-  countText.textContent = '🎬 ' + currentKeyword + FORMAT_LABELS[currentFormat] +
-    ' · 영상 ' + visible.length + '개' +
-    (hiddenCount > 0 ? ' (관련 낮은 ' + hiddenCount + '개 숨김)' : '');
-  exportButton.hidden = false;
-  moreButton.hidden = !hasMore();
+  if (loggedIn) {
+    countText.textContent = '🎬 ' + currentKeyword + FORMAT_LABELS[currentFormat] +
+      ' · 영상 ' + visible.length + '개' +
+      (hiddenCount > 0 ? ' (관련 낮은 ' + hiddenCount + '개 숨김)' : '');
+  } else {
+    countText.textContent = '🎬 ' + currentKeyword + FORMAT_LABELS[currentFormat] +
+      ' · 미리보기 ' + visible.length + '개';
+  }
+  exportButton.hidden = !loggedIn;
+  moreButton.hidden = !(loggedIn && hasMore());
 
   visible.forEach(function (v) {
     list.appendChild(createCard(v));
   });
+
+  if (!loggedIn) {
+    list.appendChild(createLoginCta('로그인하면 최신순·적합도순·조회수순으로 100개 넘는 영상을 보고, 더 보기와 엑셀 내려받기도 쓸 수 있어요.'));
+  }
+}
+
+function createLoginCta(description) {
+  const page = location.pathname.split('/').pop() || 'index.html';
+  const next = encodeURIComponent(page);
+  const box = document.createElement('div');
+  box.className = 'login-cta';
+  box.innerHTML = `
+    <p class="cta-title">🔒 로그인하시면 더 많은 검색결과를 볼 수 있어요!</p>
+    <p class="cta-desc"></p>
+    <div class="cta-buttons">
+      <a class="nav-link" href="login.html?next=${next}">로그인</a>
+      <a class="nav-btn" href="login.html?mode=signup&next=${next}">무료 회원가입</a>
+    </div>
+  `;
+  box.querySelector('.cta-desc').textContent = '회원가입은 무료예요. ' + description;
+  return box;
 }
 
 function createCard(v) {
@@ -388,8 +428,9 @@ function createCard(v) {
   return card;
 }
 
-// ===== 엑셀(CSV) 내려받기 (지금 화면 그대로) =====
+// ===== 엑셀(CSV) 내려받기 (로그인 사용자만) =====
 function exportCsv() {
+  if (!isLoggedIn()) return;
   const cards = list.querySelectorAll('.video-card');
   if (cards.length === 0) return;
   const shown = Array.from(cards).map(function (c) {

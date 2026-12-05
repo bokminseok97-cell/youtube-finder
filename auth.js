@@ -17,12 +17,24 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 auth.languageCode = 'ko';
 
-let busy = false;   // 가입·로그인 처리 중에는 자동 이동 안 함
+let busy = false;
 
-// ===== 1. 상단 메뉴: 로그인 상태에 따라 바꾸기 (모든 페이지) =====
 const nav = document.querySelector('#auth-nav');
+const authBox = document.querySelector('#auth-box');
 
+// 로그인 후 돌아갈 페이지 (login.html?next=study.html)
+function goNext() {
+  const next = new URLSearchParams(location.search).get('next');
+  location.href = (next && /^[\w-]+\.html$/.test(next)) ? next : 'index.html';
+}
+
+// ===== 로그인 상태가 바뀔 때마다 =====
 onAuthStateChanged(auth, function (user) {
+  // 다른 파일(finder.js, video.js)에서도 로그인 상태를 알 수 있게
+  window.currentUser = user;
+  window.dispatchEvent(new CustomEvent('authchange'));
+
+  // 상단 메뉴
   if (nav) {
     if (user) {
       const name = user.displayName || user.email.split('@')[0];
@@ -38,15 +50,13 @@ onAuthStateChanged(auth, function (user) {
     }
   }
 
-  // 로그인 페이지인데 이미 로그인되어 있으면 첫 화면으로
+  // 로그인 페이지인데 이미 로그인되어 있으면 이동
   if (user && authBox && !busy) {
-    location.href = 'index.html';
+    goNext();
   }
 });
 
-// ===== 2. 로그인 페이지 =====
-const authBox = document.querySelector('#auth-box');
-
+// ===== 로그인 페이지 =====
 if (authBox) {
   const tabs = authBox.querySelectorAll('.auth-tab');
   const form = document.querySelector('#auth-form');
@@ -59,7 +69,6 @@ if (authBox) {
   const resetButton = document.querySelector('#reset-btn');
   const message = document.querySelector('#auth-message');
 
-  // 주소에 ?mode=signup 이 있으면 회원가입 탭으로 시작
   const startMode = new URLSearchParams(location.search).get('mode') === 'signup' ? 'signup' : 'login';
   setMode(startMode);
 
@@ -77,7 +86,6 @@ if (authBox) {
     showMessage('');
   }
 
-  // 이메일 로그인 / 회원가입
   form.addEventListener('submit', async function (event) {
     event.preventDefault();
     const mode = authBox.dataset.mode;
@@ -102,7 +110,7 @@ if (authBox) {
       } else {
         await signInWithEmailAndPassword(auth, email, password);
       }
-      location.href = 'index.html';
+      goNext();
     } catch (error) {
       console.error(error);
       showMessage(toKoreanError(error.code));
@@ -111,12 +119,11 @@ if (authBox) {
     }
   });
 
-  // 구글 로그인
   googleButton.addEventListener('click', async function () {
     busy = true;
     try {
       await signInWithPopup(auth, new GoogleAuthProvider());
-      location.href = 'index.html';
+      goNext();
     } catch (error) {
       console.error(error);
       showMessage(toKoreanError(error.code));
@@ -124,7 +131,6 @@ if (authBox) {
     }
   });
 
-  // 비밀번호 재설정 메일
   resetButton.addEventListener('click', async function () {
     const email = emailInput.value.trim();
     if (!email) return showMessage('이메일을 입력한 뒤 다시 눌러주세요.');
@@ -143,7 +149,6 @@ if (authBox) {
   }
 }
 
-// 에러 메시지를 한국어로
 function toKoreanError(code) {
   const messages = {
     'auth/invalid-email': '이메일 형식이 올바르지 않아요.',

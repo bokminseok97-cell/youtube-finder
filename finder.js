@@ -1,5 +1,4 @@
 // ===== 유튜브 파인더 공통 검색 엔진 =====
-// 각 페이지의 window.PAGE 설정을 읽어서 동작해요.
 const SETTINGS = window.PAGE || {};
 const SUFFIX = SETTINGS.suffix || '';
 const MOODS = SETTINGS.moods || {};
@@ -7,26 +6,25 @@ const SHOW_EMAIL = SETTINGS.showEmail === true;
 const VIDEO_LABEL = SETTINGS.videoLabel || '영상 수';
 const AVG_LABEL = SETTINGS.avgLabel || '평균 조회수';
 const EXPANSIONS = SETTINGS.expansions || [' 리뷰', ' 추천', ' 후기'];
-const CHECK_TOPIC = SETTINGS.checkTopic === true;               // 최근 영상으로 주제 일관성 검사
-const ALLOW_BROADCASTERS = SETTINGS.allowBroadcasters === true; // 방송사 채널 허용
-const EXTRA_BLOCK_WORDS = SETTINGS.blockWords || [];            // 페이지별 추가 제외 단어
+const CHECK_TOPIC = SETTINGS.checkTopic === true;
+const ALLOW_BROADCASTERS = SETTINGS.allowBroadcasters === true;
+const EXTRA_BLOCK_WORDS = SETTINGS.blockWords || [];
 
-// ===== 공통 설정 (숫자만 바꿔서 조절할 수 있어요) =====
-const SHOW_COUNT = 50;          // 한 번에 보여줄 채널 수 (= 목표 후보 수)
-const MIN_SUBSCRIBERS = 10000;  // 최소 구독자 수
-const MAX_PAGES = 2;            // 원래 검색어로 넘겨볼 최대 페이지 수
-const KOREA_ONLY = true;        // 한국 채널만
-const MIN_SCORE = 3;            // 적합도 높은 채널 기준
-const FALLBACK_SCORE = 2;       // 50개가 안 차면 이 점수까지 포함
-const RECENT_VIDEO_COUNT = 20;  // 주제 검사할 최근 영상 수
+// ===== 공통 설정 =====
+const SHOW_COUNT = 50;          // 로그인 사용자: 한 번에 보여줄 채널 수
+const GUEST_COUNT = 10;         // 비로그인 사용자: 보여줄 채널 수
+const MIN_SUBSCRIBERS = 10000;
+const MAX_PAGES = 2;
+const KOREA_ONLY = true;
+const MIN_SCORE = 3;
+const FALLBACK_SCORE = 2;
+const RECENT_VIDEO_COUNT = 20;
 
-// 항상 제외할 단어 (채널명·핸들 기준)
 const NEWS_WORDS = ['뉴스', 'news', '일보', '신문', 'ytn', '기자'];
-// 방송사 (심심 페이지는 허용)
 const BROADCAST_WORDS = ['kbs', 'mbc', 'sbs', 'jtbc', 'tvn', 'mbn', 'tv조선', '채널a', 'obs'];
-// 주제 판단에서 빼는 흔한 단어
 const GENERIC_WORDS = ['건강', '리뷰', '추천', '후기', '방법', '강의', '강좌', '브이로그', '유튜버',
   '유튜브', '채널', '영상', '정보', '꿀팁', '기초', '일상', '모음', '효능', '먹방'];
+
 // 비슷한 말 사전 (자유롭게 추가해도 돼요. 소문자로 적기)
 const SYNONYMS = {
   '건강기능식품': ['건기식', '영양제', '건강식품', '보충제', '비타민', '유산균', '오메가3', '루테인', '콜라겐'],
@@ -38,6 +36,7 @@ const SYNONYMS = {
   '엑셀': ['excel', '스프레드시트', '함수'],
   '파이썬': ['python', '코딩']
 };
+
 const SIZE_RANGES = {
   all: [MIN_SUBSCRIBERS, Infinity],
   small: [10000, 100000],
@@ -71,6 +70,32 @@ let offset = 0;
 let hasSearched = false;
 let isLoading = false;
 let renderId = 0;
+
+// ===== 로그인 상태 =====
+function isLoggedIn() {
+  return !!window.currentUser;
+}
+
+function currentLimit() {
+  return isLoggedIn() ? SHOW_COUNT : GUEST_COUNT;
+}
+
+// 로그인 상태가 바뀌면 결과 다시 그리기 (로그인하면 더 불러오기)
+window.addEventListener('authchange', async function () {
+  if (!hasSearched || isLoading) return;
+  if (isLoggedIn() && eligibleCount() < SHOW_COUNT && canLoadMore()) {
+    isLoading = true;
+    try {
+      await fillTo(SHOW_COUNT);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      isLoading = false;
+    }
+  }
+  offset = 0;
+  render();
+});
 
 // ===== 버튼 연결 =====
 form.addEventListener('submit', function (event) {
@@ -111,10 +136,10 @@ sizeButtons.forEach(function (button) {
     currentSize = button.dataset.size;
     offset = 0;
 
-    if (hasSearched && !isLoading && eligibleCount() < SHOW_COUNT && canLoadMore()) {
+    if (hasSearched && !isLoading && eligibleCount() < currentLimit() && canLoadMore()) {
       isLoading = true;
       try {
-        await fillTo(SHOW_COUNT);
+        await fillTo(currentLimit());
       } catch (error) {
         console.error(error);
       } finally {
@@ -158,20 +183,24 @@ async function runSearch(keyword) {
 
   isLoading = true;
   try {
-    await fillTo(SHOW_COUNT);
+    await fillTo(currentLimit());
     hasSearched = true;
     render();
   } catch (error) {
     console.error(error);
-    showStatus('검색 중 문제가 생겼어요: ' + error.message);
+    if (/quota/i.test(error.message)) {
+      showStatus('오늘 유튜브 검색 한도를 다 썼어요. 매일 오후 5시(한국 시간)에 다시 쓸 수 있어요.');
+    } else {
+      showStatus('검색 중 문제가 생겼어요: ' + error.message);
+    }
   } finally {
     isLoading = false;
   }
 }
 
-// ===== 다른 채널 보기 =====
+// ===== 다른 채널 보기 (로그인 사용자만) =====
 async function reroll() {
-  if (isLoading || !hasSearched) return;
+  if (isLoading || !hasSearched || !isLoggedIn()) return;
   offset += SHOW_COUNT;
 
   isLoading = true;
@@ -265,7 +294,6 @@ async function loadMore() {
     (channelData.items || []).forEach(function (item) { items.push(item); });
   }
 
-  // 1차: 구독자·한국·뉴스/방송사 제외
   let newChannels = items
     .map(toChannelData)
     .filter(function (c) {
@@ -275,7 +303,6 @@ async function loadMore() {
       return true;
     });
 
-  // 2차: 최근 영상으로 주제 일관성 검사
   if (CHECK_TOPIC && newChannels.length > 0) {
     showStatus('채널 내용을 확인하는 중이에요... (' + newChannels.length + '개)');
     await analyzeChannels(newChannels);
@@ -349,8 +376,8 @@ function toChannelData(channel) {
     email: emailMatch ? emailMatch[0] : null,
     korean: isKoreanChannel(info),
     uploadsId: uploads,
-    lastUpload: undefined,   // 아직 확인 전
-    topicHits: undefined,    // 최근 영상 중 관련 영상 수
+    lastUpload: undefined,
+    topicHits: undefined,
     recentCount: 0
   };
 }
@@ -360,7 +387,7 @@ function isKoreanChannel(info) {
   return /[가-힣]/.test(info.title + ' ' + (info.description || ''));
 }
 
-// ===== 1. 뉴스·방송사 제외 =====
+// ===== 뉴스·방송사 제외 =====
 function isBlocked(c) {
   const text = (c.title + ' ' + c.handle).toLowerCase().replace(/\s/g, '');
   let words = NEWS_WORDS.concat(EXTRA_BLOCK_WORDS);
@@ -368,7 +395,7 @@ function isBlocked(c) {
   return words.some(function (w) { return text.includes(w.toLowerCase().replace(/\s/g, '')); });
 }
 
-// ===== 2. 주제 일관성 검사 =====
+// ===== 주제 일관성 검사 =====
 async function analyzeChannels(channels) {
   for (let i = 0; i < channels.length; i += 10) {
     await Promise.all(channels.slice(i, i + 10).map(fetchRecentVideos));
@@ -398,21 +425,16 @@ async function fetchRecentVideos(c) {
     }).length;
     c.lastUpload = items[0] ? (items[0].contentDetails.videoPublishedAt || null) : null;
   } catch (error) {
-    c.topicHits = null;   // 확인 못 함 → 제외하지 않음
+    c.topicHits = null;
     c.lastUpload = null;
   }
 }
 
-// 최근 영상에 관련 주제가 하나도 없고, 채널명에도 없으면 제외
 function passesTopic(c) {
   if (c.topicHits === null || c.topicHits === undefined) return true;
   if (c.topicHits > 0) return true;
-
-  // 유튜브 채널 검색에서 직접 잡힌 채널은 유지
   const hit = hitInfo.get(c.id);
   if (hit && hit.channel) return true;
-
-  // 채널명이나 소개에 검색어(비슷한 말 포함)가 있으면 유지
   return coreTokens.some(function (k) {
     return c.titleLower.includes(k) || c.descLower.includes(k);
   });
@@ -427,8 +449,6 @@ function makeTokens(text) {
 function makeCoreTokens(tokens) {
   let core = tokens.filter(function (t) { return !GENERIC_WORDS.includes(t); });
   if (core.length === 0) core = tokens;
-
-  // 비슷한 말까지 포함
   const expanded = core.slice();
   core.forEach(function (t) {
     Object.keys(SYNONYMS).forEach(function (key) {
@@ -471,7 +491,7 @@ function matchesSize(c) {
 
 function sortedResult() {
   const sortBy = sortSelect.value;
-  const threshold = strictCount() >= SHOW_COUNT ? MIN_SCORE : FALLBACK_SCORE;
+  const threshold = strictCount() >= currentLimit() ? MIN_SCORE : FALLBACK_SCORE;
   return pool
     .filter(function (c) { return matchesSize(c) && score(c) >= threshold; })
     .sort(function (a, b) {
@@ -488,6 +508,7 @@ function render() {
   if (!hasSearched) return;
   list.innerHTML = '';
   const myRender = ++renderId;
+  const loggedIn = isLoggedIn();
 
   if (pool.length === 0) {
     countText.textContent = '';
@@ -504,21 +525,47 @@ function render() {
     return;
   }
 
-  if (offset >= result.length) offset = 0;
-  const shown = result.slice(offset, offset + SHOW_COUNT);
+  if (!loggedIn || offset >= result.length) offset = 0;
+  const shown = result.slice(offset, offset + currentLimit());
 
   hideStatus();
-  countText.textContent = '🎯 ' + currentTopic + ' · 후보 ' + result.length + '개 중 ' +
-    (offset + 1) + '~' + (offset + shown.length) + '번째';
-  setActionsVisible(true);
+  if (loggedIn) {
+    countText.textContent = '🎯 ' + currentTopic + ' · 후보 ' + result.length + '개 중 ' +
+      (offset + 1) + '~' + (offset + shown.length) + '번째';
+  } else {
+    countText.textContent = '🎯 ' + currentTopic + ' · 미리보기 ' + shown.length + '개';
+  }
+  setActionsVisible(loggedIn);
 
   shown.forEach(function (c) {
     list.appendChild(createCard(c));
   });
 
+  if (!loggedIn) {
+    list.appendChild(createLoginCta('로그인하면 한 번에 최대 50개까지 보고, 다른 채널 보기와 엑셀 내려받기도 쓸 수 있어요.'));
+  }
+
   loadLastUploads(shown).then(function () {
     if (myRender === renderId) refreshUploadLabels();
   });
+}
+
+// 비로그인 안내 박스
+function createLoginCta(description) {
+  const page = location.pathname.split('/').pop() || 'index.html';
+  const next = encodeURIComponent(page);
+  const box = document.createElement('div');
+  box.className = 'login-cta';
+  box.innerHTML = `
+    <p class="cta-title">🔒 로그인하시면 더 많은 검색결과를 볼 수 있어요!</p>
+    <p class="cta-desc"></p>
+    <div class="cta-buttons">
+      <a class="nav-link" href="login.html?next=${next}">로그인</a>
+      <a class="nav-btn" href="login.html?mode=signup&next=${next}">무료 회원가입</a>
+    </div>
+  `;
+  box.querySelector('.cta-desc').textContent = '회원가입은 무료예요. ' + description;
+  return box;
 }
 
 function createCard(c) {
@@ -578,7 +625,7 @@ function createCard(c) {
   return card;
 }
 
-// ===== 최근 업로드 날짜 (주제 검사를 안 하는 페이지용) =====
+// ===== 최근 업로드 날짜 =====
 async function loadLastUploads(channels) {
   const targets = channels.filter(function (c) { return c.lastUpload === undefined; });
   for (let i = 0; i < targets.length; i += 10) {
@@ -640,9 +687,9 @@ function formatAgo(days) {
   return Math.floor(days / 365) + '년 전';
 }
 
-// ===== 엑셀(CSV) 내려받기 =====
+// ===== 엑셀(CSV) 내려받기 (로그인 사용자만) =====
 async function exportCsv() {
-  if (!hasSearched || isLoading) return;
+  if (!hasSearched || isLoading || !isLoggedIn()) return;
   const result = sortedResult();
   if (result.length === 0) return;
 

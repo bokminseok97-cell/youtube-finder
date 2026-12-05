@@ -1042,3 +1042,33 @@ a.channel:hover {
 .auth-box[data-mode="signup"] .login-only {
   display: none;
 }
+/* ===== 비로그인 안내 박스 ===== */
+.login-cta {
+  grid-column: 1 / -1;
+  padding: 32px 20px;
+  border: 2px dashed #ffb3b3;
+  border-radius: 16px;
+  background: #fff;
+  text-align: center;
+}
+
+.cta-title {
+  margin-bottom: 8px;
+  color: #ff4d4d;
+  font-size: 1.15rem;
+  font-weight: bold;
+}
+
+.cta-desc {
+  margin-bottom: 18px;
+  color: #666;
+  font-size: 0.9rem;
+  word-break: keep-all;
+}
+
+.cta-buttons {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
