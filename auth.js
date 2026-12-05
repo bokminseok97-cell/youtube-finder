@@ -1,7 +1,5 @@
 // ===== 로그인·회원가입 (Firebase Authentication) =====
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {
-  getAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -11,35 +9,29 @@ import {
   signOut,
   sendPasswordResetEmail
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { firebaseConfig } from './firebase-config.js';
-
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-auth.languageCode = 'ko';
+import { auth } from './firebase-init.js';
 
 let busy = false;
 
 const nav = document.querySelector('#auth-nav');
 const authBox = document.querySelector('#auth-box');
 
-// 로그인 후 돌아갈 페이지 (login.html?next=study.html)
 function goNext() {
   const next = new URLSearchParams(location.search).get('next');
   location.href = (next && /^[\w-]+\.html$/.test(next)) ? next : 'index.html';
 }
 
-// ===== 로그인 상태가 바뀔 때마다 =====
 onAuthStateChanged(auth, function (user) {
-  // 다른 파일(finder.js, video.js)에서도 로그인 상태를 알 수 있게
   window.currentUser = user;
   window.dispatchEvent(new CustomEvent('authchange'));
 
-  // 상단 메뉴
   if (nav) {
     if (user) {
       const name = user.displayName || user.email.split('@')[0];
-      nav.innerHTML = '<span class="nav-user"></span><button type="button" class="nav-link nav-logout">로그아웃</button>';
-      nav.querySelector('.nav-user').textContent = name + ' 님';
+      nav.innerHTML =
+        '<a href="mypage.html" class="nav-user" title="마이페이지"></a>' +
+        '<button type="button" class="nav-link nav-logout">로그아웃</button>';
+      nav.querySelector('.nav-user').textContent = '👤 ' + name + ' 님';
       nav.querySelector('.nav-logout').addEventListener('click', function () {
         signOut(auth);
       });
@@ -50,7 +42,6 @@ onAuthStateChanged(auth, function (user) {
     }
   }
 
-  // 로그인 페이지인데 이미 로그인되어 있으면 이동
   if (user && authBox && !busy) {
     goNext();
   }

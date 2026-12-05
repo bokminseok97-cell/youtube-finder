@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>마이페이지 | 유튜브 파인더</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header class="site-header">
+    <a href="index.html" class="logo">▶ 유튜브 <span>파인더</span></a>
+    <nav class="auth-nav" id="auth-nav"></nav>
+  </header>
+
+  <main class="mypage">
+
+    <h1 class="mypage-title">👤 마이페이지</h1>
+
+    <!-- 내 정보 -->
+    <section class="mypage-card">
+      <h2 id="profile-name">불러오는 중...</h2>
+      <ul class="profile-info">
+        <li><span>이메일</span><strong id="profile-email">-</strong></li>
+        <li><span>가입일</span><strong id="profile-joined">-</strong></li>
+        <li><span>로그인 방식</span><strong id="profile-provider">-</strong></li>
+      </ul>
+      <div class="nickname-row">
+        <input type="text" id="nickname-input" class="auth-input" placeholder="새 닉네임" maxlength="20">
+        <button type="button" id="nickname-save" class="search-btn">닉네임 변경</button>
+      </div>
+      <p id="profile-message" class="auth-message"></p>
+    </section>
+
+    <!-- 즐겨찾기 -->
+    <section class="mypage-card">
+      <h2>⭐ 즐겨찾기</h2>
+      <div class="fav-tabs">
+        <button type="button" class="filter-btn fav-tab active" data-tab="channel">채널 <span id="channel-count">0</span></button>
+        <button type="button" class="filter-btn fav-tab" data-tab="video">영상 <span id="video-count">0</span></button>
+      </div>
+      <p id="fav-status" class="status">즐겨찾기를 불러오는 중이에요...</p>
+      <div id="fav-list" class="fav-list"></div>
+    </section>
+
+    <!-- 회원 탈퇴 -->
+    <section class="mypage-card danger-zone">
+      <h2>회원 탈퇴</h2>
+      <p class="danger-desc">탈퇴하면 즐겨찾기를 포함한 모든 기록이 바로 삭제되고, 되돌릴 수 없어요.</p>
+      <button type="button" id="delete-account" class="danger-btn">회원 탈퇴</button>
+      <button type="button" id="relogin-btn" class="text-btn" hidden>다시 로그인하기</button>
+      <p id="delete-message" class="auth-message"></p>
+    </section>
+
+  </main>
+
+  <footer>
+    <p>© 2026 유튜브 파인더</p>
+  </footer>
+
+  <script src="config.js"></script>
+  <script type="module" src="auth.js"></script>
+  <script type="module" src="mypage.js"></script>
+
+</body>
+</html>

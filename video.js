@@ -424,7 +424,7 @@ function createCard(v) {
   } else {
     durationEl.remove();
   }
-
+  if (window.makeFavButton) card.appendChild(window.makeFavButton('video', v.id));
   return card;
 }
 

@@ -621,7 +621,7 @@ function createCard(c) {
     }
     card.appendChild(contact);
   }
-
+if (window.makeFavButton) card.appendChild(window.makeFavButton('channel', c.id));
   return card;
 }
 
